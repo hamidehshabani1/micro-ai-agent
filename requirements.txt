@@ -3,3 +3,6 @@ tokenizers>=0.15.0
 datasets>=2.16.0
 tqdm>=4.66.0
 numpy>=1.26.0
+
+transformers
+sentencepiece
