@@ -2,22 +2,25 @@ import json
 import re
 from typing import Callable, List, Dict, Optional
 from src.agent.tools import ToolRegistry, default_registry
+from src.agent.guardrails import ContentGuardrail
 
 
 TOOL_CALL_PATTERN = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
 
 
 class MicroAgent:
-    """هسته اجرایی ایجنت با پشتیبانی از چرخه Tool Calling و Observation"""
+    """هسته اجرایی ایجنت با پشتیبانی از Tool Calling، Observation و Guardrails"""
 
     def __init__(
         self,
         generate_fn: Callable[[str], str],
         registry: ToolRegistry = default_registry,
+        guardrail: Optional[ContentGuardrail] = None,
         max_steps: int = 4,
     ):
         self.generate_fn = generate_fn
         self.registry = registry
+        self.guardrail = guardrail if guardrail is not None else ContentGuardrail()
         self.max_steps = max_steps
 
     def build_system_prompt(self) -> str:
@@ -48,6 +51,13 @@ class MicroAgent:
         return None
 
     def run(self, user_query: str, verbose: bool = True) -> str:
+        # ۱. بررسی ایمنی ورودی کاربر (Input Guardrail)
+        is_safe, reason = self.guardrail.check_input(user_query)
+        if not is_safe:
+            if verbose:
+                print(f"[Guardrail Alert] {reason}")
+            return f"I cannot process this request. ({reason})"
+
         history: List[str] = [
             f"<system>\n{self.build_system_prompt()}\n</system>",
             f"<user>\n{user_query}\n</user>",
@@ -63,7 +73,9 @@ class MicroAgent:
 
             tool_call = self.parse_tool_call(response)
             if not tool_call:
-                return response
+                # ۲. بررسی ایمنی خروجی نهایی مدل (Output Guardrail)
+                out_safe, safe_response = self.guardrail.check_output(response)
+                return safe_response
 
             tool_name = tool_call["name"]
             tool_args = tool_call["arguments"]
